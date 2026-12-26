@@ -1,0 +1,29 @@
+[package]
+name = "fermata-scan-reader"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.98"
+description = "Fermata's reader of scanned and photographed sheet music: homr (as homr-rs) with Partsong's page layout, one page of pixels in, MusicXML with every note's place on the page out. Built to WebAssembly for a Web Worker, and natively for the apps."
+license = "AGPL-3.0-only"
+repository = "https://github.com/fermata-music/scan-reader"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# homr in Rust (AGPL-3.0), and Partsong's page analysis and layout on it
+# (AGPL-3.0), both at the revisions Partsong ships together.
+homr-rs = { git = "https://github.com/pzfreo/homr-rs", rev = "b060b7596280a9baa06de8457391db0a98b4fc18" }
+partsong-omr = { git = "https://github.com/pzfreo/partsong", rev = "8ef749e184029d1c064c866c8af8231c7eb1f861" }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "=0.2.129"
+
+[dev-dependencies]
+png = "0.17"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"

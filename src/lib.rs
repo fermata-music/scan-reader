@@ -30,6 +30,7 @@ use homr_rs::relations::RelationModels;
 use homr_rs::segnet::Segnet;
 use partsong_omr::Page;
 
+pub mod align;
 pub mod place;
 
 #[cfg(target_arch = "wasm32")]
@@ -350,8 +351,11 @@ impl Job<'_> {
     /// Go on until a staff has to be read, or the page is done.
     pub fn next(&mut self) -> Result<Next, String> {
         Ok(match self.page.step()? {
-            // each note's place set on its notehead (place.rs)
-            Some(musicxml) => Next::Done(place::snap(&musicxml, &self.marked)),
+            // each note's place set on its notehead (place.rs), then the
+            // bars lined up across the staves (align.rs)
+            Some(musicxml) => {
+                Next::Done(align::align(&place::snap(&musicxml, &self.marked)))
+            }
             None => Next::Staff,
         })
     }

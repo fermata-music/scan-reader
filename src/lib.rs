@@ -31,6 +31,7 @@ use homr_rs::segnet::Segnet;
 use partsong_omr::Page;
 
 pub mod align;
+pub mod doubt;
 pub mod place;
 
 #[cfg(target_arch = "wasm32")]
@@ -354,7 +355,7 @@ impl Job<'_> {
             // each note's place set on its notehead (place.rs), then the
             // bars lined up across the staves (align.rs)
             Some(musicxml) => {
-                Next::Done(align::align(&place::snap(&musicxml, &self.marked)))
+                Next::Done(align::align(&place::snap(&doubt::lift(&musicxml), &self.marked)))
             }
             None => Next::Staff,
         })
@@ -372,9 +373,11 @@ impl Job<'_> {
         if steps.last().is_some_and(|s| s.tokens[0] == EOS_TOKEN) {
             steps.pop();
         }
+        // (each plain note's token says how sure the decoder was: doubt.rs)
+        let marks = doubt::Marks::new();
         let tokens: Vec<i32> = steps
             .iter()
-            .flat_map(|s| s.tokens.map(|t| t as i32))
+            .flat_map(|s| marks.tokens(s).map(|t| t as i32))
             .collect();
         let attention: Vec<f32> = steps.iter().flat_map(|s| s.attention).collect();
         self.page.staff_result(&tokens, &attention);

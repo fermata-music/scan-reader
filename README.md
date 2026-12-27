@@ -18,6 +18,12 @@ phone, or used by anyone.
   AGPL-3.0): Partsong's page analysis and its grouping of staves into systems.
 - This crate: a small driver round them (`src/lib.rs`), its WebAssembly
   surface (`src/wasm.rs`) and the worker.
+- `src/flatten.rs`: Partsong's `flatten.js` in Rust (no model): a photo
+  that is askew (4 degrees or more) or curled is laid flat before it is
+  read, and the worker hands the flat picture back with the reading, since
+  every place in the reading is on it. A page that is nearly flat is read
+  as it was taken. `cargo run --release --example flatten_png -- in.png
+  out.png` does it to one picture.
 
 It knows nothing of Fermata's score model, its review or its app. It hands
 back homr's own reading; what is made of that is the app's work, in the app's

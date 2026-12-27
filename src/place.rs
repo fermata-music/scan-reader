@@ -115,7 +115,8 @@ pub fn snap(musicxml: &str, heads: &[[f64; 4]]) -> String {
         if note.contains("<rest") || !note.contains("<pitch>") {
             continue;
         }
-        let (Some((at, pos)), Some((_, staff))) = (comment(note, "imgpos"), comment(note, "staff-box"))
+        let (Some((at, pos)), Some((_, staff))) =
+            (comment(note, "imgpos"), comment(note, "staff-box"))
         else {
             continue;
         };
@@ -178,7 +179,9 @@ pub fn snap(musicxml: &str, heads: &[[f64; 4]]) -> String {
                 }
             }
         }
-        let cols: Vec<f64> = (cols.iter().zip(&counts)).map(|((sum, _), n)| sum / n).collect();
+        let cols: Vec<f64> = (cols.iter().zip(&counts))
+            .map(|((sum, _), n)| sum / n)
+            .collect();
         let xs: Vec<f64> = onsets.iter().map(|o| o.x / unit).collect();
         let scaled: Vec<f64> = cols.iter().map(|c| c / unit).collect();
         for (onset, col) in onsets.iter().zip(matched(&xs, &scaled)) {
@@ -224,8 +227,17 @@ mod tests {
     fn notes_take_the_heads_along_their_staff_in_order() {
         // the decoder looked at 400 and 410 for two notes whose heads are
         // at 300 and 500, and to the right of the third's
-        let text = format!("<part id=\"P1\">{}{}{}</part>", note(400, ""), note(410, ""), note(712, ""));
-        let heads = [[294.0, 114.0, 306.0, 126.0], [494.0, 114.0, 506.0, 126.0], [694.0, 114.0, 706.0, 126.0]];
+        let text = format!(
+            "<part id=\"P1\">{}{}{}</part>",
+            note(400, ""),
+            note(410, ""),
+            note(712, "")
+        );
+        let heads = [
+            [294.0, 114.0, 306.0, 126.0],
+            [494.0, 114.0, 506.0, 126.0],
+            [694.0, 114.0, 706.0, 126.0],
+        ];
         assert_eq!(places(&snap(&text, &heads)), [300.0, 500.0, 700.0]);
     }
 

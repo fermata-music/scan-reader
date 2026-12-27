@@ -17,9 +17,15 @@
 //                                          Uint8ClampedArray, w * h * 4
 //   out: {type: "progress", n, stage: "staves", done, of}   the staff finder's tiles
 //        {type: "progress", n, stage: "notes", done}        staves read so far
-//        {type: "page", n, musicxml, ms: {staves, notes}, staff}
+//        {type: "page", n, musicxml, ms: {staves, notes, flat}, staff, flat?}
 //                                          staff: the share of the page taken
-//                                          for staff lines, per cent
+//                                          for staff lines, per cent;
+//                                          flat: {rgba, w, h}, only for a
+//                                          photo that was askew or curled:
+//                                          its page laid flat, which is the
+//                                          picture every place in the
+//                                          reading is on, so the host shows
+//                                          it and reads the words from it
 //        {type: "unread", n, message}      a page with no music found, or one
 //                                          the reader gave up on: no fault
 //   in:  {cmd: "stop"}                     the page being read is dropped
@@ -130,6 +136,8 @@ async function helper(msg) {
 // ---- the leader ------------------------------------------------------------
 
 let reader = null;
+let lib = null; // the wasm module, for what needs no model
+
 let helpers = [];
 let queue = Promise.resolve();
 let stopped = 0;
@@ -153,6 +161,7 @@ async function start(msg) {
   const got = {};
   for (const [key, m] of Object.entries(MODELS)) got[key] = await model(msg.models, m, said);
   const mod = await wasm(strict);
+  lib = mod;
   reader = new mod.ScanReader(got.segnet, got.encoder, got.decoder, got.pieces, got.relations);
   const n = helpersFor(msg.helpers);
   helpers = await Promise.all(
@@ -210,9 +219,19 @@ async function page(msg) {
   if (!reader) throw new Error("the reader is not started");
   const mine = stopped;
   const t0 = performance.now();
-  const rgba = msg.rgba instanceof Uint8Array ? msg.rgba : new Uint8Array(msg.rgba.buffer, msg.rgba.byteOffset, msg.rgba.byteLength);
+  let rgba = msg.rgba instanceof Uint8Array ? msg.rgba : new Uint8Array(msg.rgba.buffer, msg.rgba.byteOffset, msg.rgba.byteLength);
+  let [w, h] = [msg.w, msg.h];
+  let flat = null;
+  const laid = lib.lay_flat(rgba, w, h);
+  if (laid) {
+    [w, h] = [laid.w, laid.h];
+    rgba = laid.rgba();
+    laid.free();
+    flat = { rgba, w, h };
+  }
+  const tf = performance.now();
   try {
-    const of = reader.open(rgba, msg.w, msg.h);
+    const of = reader.open(rgba, w, h);
     await tiles(msg.n, of, mine);
     if (mine !== stopped) return;
     const staff = reader.find_staves();
@@ -229,7 +248,8 @@ async function page(msg) {
       n: msg.n,
       musicxml: reader.musicxml(),
       staff,
-      ms: { staves: Math.round(t1 - t0), notes: Math.round(performance.now() - t1) },
+      ms: { staves: Math.round(t1 - tf), notes: Math.round(performance.now() - t1), flat: Math.round(tf - t0) },
+      ...(flat ? { flat } : {}),
     });
   } catch (e) {
     // The reader's own answers come as strings (homr's "No staffs found"):

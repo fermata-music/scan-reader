@@ -31,7 +31,10 @@ fn main() {
         &model("staff_relations_pdmx2"),
     )
     .unwrap();
-    println!("models loaded in {:.0} ms", t.elapsed().as_secs_f64() * 1000.0);
+    println!(
+        "models loaded in {:.0} ms",
+        t.elapsed().as_secs_f64() * 1000.0
+    );
     for path in &args[2..] {
         let d = png::Decoder::new(fs::File::open(path).unwrap());
         let mut r = d.read_info().unwrap();
@@ -41,11 +44,15 @@ fn main() {
         let px = &buf[..info.buffer_size()];
         let rgba: Vec<u8> = match info.color_type {
             png::ColorType::Rgba => px.to_vec(),
-            png::ColorType::Rgb => px.chunks_exact(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect(),
+            png::ColorType::Rgb => px
+                .chunks_exact(3)
+                .flat_map(|p| [p[0], p[1], p[2], 255])
+                .collect(),
             png::ColorType::Grayscale => px.iter().flat_map(|&g| [g, g, g, 255]).collect(),
-            png::ColorType::GrayscaleAlpha => {
-                px.chunks_exact(2).flat_map(|p| [p[0], p[0], p[0], p[1]]).collect()
-            }
+            png::ColorType::GrayscaleAlpha => px
+                .chunks_exact(2)
+                .flat_map(|p| [p[0], p[0], p[0], p[1]])
+                .collect(),
             c => panic!("{c:?}"),
         };
         let mut job = reader.open(&rgba, w, h).unwrap();
@@ -57,7 +64,11 @@ fn main() {
             .iter()
             .map(|b| format!("[{:.1}, {:.1}, {:.1}, {:.1}]", b[0], b[1], b[2], b[3]))
             .collect();
-        fs::write(format!("{path}.heads.json"), format!("[{}]", list.join(", "))).unwrap();
+        fs::write(
+            format!("{path}.heads.json"),
+            format!("[{}]", list.join(", ")),
+        )
+        .unwrap();
         println!("{path}: {} heads", heads.len());
     }
 }

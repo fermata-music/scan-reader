@@ -72,7 +72,9 @@ impl ScanReader {
     }
 
     fn job(&mut self) -> Result<&mut Job<'static>, JsValue> {
-        self.job.as_mut().ok_or_else(|| js("no page is open".into()))
+        self.job
+            .as_mut()
+            .ok_or_else(|| js("no page is open".into()))
     }
 
     /// The staff finder over tile `i`.
@@ -132,4 +134,43 @@ impl ScanReader {
         self.job = None;
         self.musicxml = None;
     }
+}
+
+/// A photo's page laid flat (`flatten.rs`): the picture the page is from
+/// then on.
+#[wasm_bindgen]
+pub struct LaidFlat {
+    rgba: Vec<u8>,
+    w: usize,
+    h: usize,
+}
+
+#[wasm_bindgen]
+impl LaidFlat {
+    /// The flattened picture's pixels (RGBA). Given once.
+    pub fn rgba(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.rgba)
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn w(&self) -> usize {
+        self.w
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn h(&self) -> usize {
+        self.h
+    }
+}
+
+/// A page (RGBA) that is askew or curled, laid flat; nothing for a page to
+/// read as it was taken. Needs no model.
+#[wasm_bindgen]
+pub fn lay_flat(rgba: &[u8], w: usize, h: usize) -> Option<LaidFlat> {
+    let flat = crate::flatten::flatten(rgba, w, h).0?;
+    Some(LaidFlat {
+        rgba: flat.rgba,
+        w: flat.w,
+        h: flat.h,
+    })
 }

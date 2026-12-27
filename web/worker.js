@@ -20,15 +20,23 @@
 //        {type: "page", n, musicxml, ms: {staves, notes, flat}, staff, flat?}
 //                                          staff: the share of the page taken
 //                                          for staff lines, per cent;
-//                                          flat: {rgba, w, h}, only for a
+//                                          flat: {w, h}, only for a
 //                                          photo that was askew or curled:
-//                                          its page laid flat, which is the
-//                                          picture every place in the
-//                                          reading is on, so the host shows
-//                                          it and reads the words from it
+//                                          the size of its page laid flat,
+//                                          which is the picture every place
+//                                          in the reading is on, so the host
+//                                          shows that picture and reads the
+//                                          words from it ("flat" gives it)
 //        {type: "unread", n, message}      a page with no music found, or one
 //                                          the reader gave up on: no fault
 //   in:  {cmd: "stop"}                     the page being read is dropped
+//   in:  {cmd: "flat", n, rgba, w, h}      a page's picture laid flat as the
+//                                          reader would before reading it;
+//                                          needs no "start" and no models
+//   out: {type: "flat", n, rgba?, w?, h?}  no rgba: the page is read as it
+//                                          was taken. The same picture gives
+//                                          the same answer every time, so a
+//                                          host need not keep flat pictures.
 //
 //        {type: "error", message}          any failure, in plain words
 //
@@ -215,19 +223,31 @@ async function tiles(n, of, mine) {
   await Promise.all([...run, own]);
 }
 
+async function flat(msg) {
+  // (the strict build runs everywhere, and laying flat is the same in both)
+  if (!lib) lib = await wasm(true);
+  const rgba = msg.rgba instanceof Uint8Array ? msg.rgba : new Uint8Array(msg.rgba.buffer, msg.rgba.byteOffset, msg.rgba.byteLength);
+  const laid = lib.lay_flat(rgba, msg.w, msg.h);
+  if (!laid) return postMessage({ type: "flat", n: msg.n });
+  const [w, h] = [laid.w, laid.h];
+  const out = laid.rgba();
+  laid.free();
+  postMessage({ type: "flat", n: msg.n, rgba: out, w, h }, [out.buffer]);
+}
+
 async function page(msg) {
   if (!reader) throw new Error("the reader is not started");
   const mine = stopped;
   const t0 = performance.now();
   let rgba = msg.rgba instanceof Uint8Array ? msg.rgba : new Uint8Array(msg.rgba.buffer, msg.rgba.byteOffset, msg.rgba.byteLength);
   let [w, h] = [msg.w, msg.h];
-  let flat = null;
+  let laidFlat = null;
   const laid = lib.lay_flat(rgba, w, h);
   if (laid) {
     [w, h] = [laid.w, laid.h];
     rgba = laid.rgba();
     laid.free();
-    flat = { rgba, w, h };
+    laidFlat = { w, h };
   }
   const tf = performance.now();
   try {
@@ -249,7 +269,7 @@ async function page(msg) {
       musicxml: reader.musicxml(),
       staff,
       ms: { staves: Math.round(t1 - tf), notes: Math.round(performance.now() - t1), flat: Math.round(tf - t0) },
-      ...(flat ? { flat } : {}),
+      ...(laidFlat ? { flat: laidFlat } : {}),
     });
   } catch (e) {
     // The reader's own answers come as strings (homr's "No staffs found"):
@@ -273,7 +293,7 @@ self.onmessage = (e) => {
     stopped++;
     return;
   }
-  const step = msg.cmd === "start" ? start : msg.cmd === "page" ? page : null;
+  const step = msg.cmd === "start" ? start : msg.cmd === "page" ? page : msg.cmd === "flat" ? flat : null;
   if (!step) return;
   queue = queue
     .then(() => step(msg))

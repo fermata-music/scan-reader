@@ -355,10 +355,9 @@ impl Job<'_> {
         Ok(match self.page.step()? {
             // each note's place set on its notehead (place.rs), then the
             // bars lined up across the staves (align.rs)
-            Some(musicxml) => Next::Done(align::align(&place::snap(
-                &doubt::lift(&musicxml),
-                &self.marked,
-            ))),
+            Some(musicxml) => {
+                Next::Done(align::align(&place::snap(&doubt::lift(&musicxml), &self.marked)))
+            }
             None => Next::Staff,
         })
     }

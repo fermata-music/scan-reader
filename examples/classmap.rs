@@ -44,15 +44,11 @@ fn main() {
         let px = &buf[..info.buffer_size()];
         let rgba: Vec<u8> = match info.color_type {
             png::ColorType::Rgba => px.to_vec(),
-            png::ColorType::Rgb => px
-                .chunks_exact(3)
-                .flat_map(|p| [p[0], p[1], p[2], 255])
-                .collect(),
+            png::ColorType::Rgb => px.chunks_exact(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect(),
             png::ColorType::Grayscale => px.iter().flat_map(|&g| [g, g, g, 255]).collect(),
-            png::ColorType::GrayscaleAlpha => px
-                .chunks_exact(2)
-                .flat_map(|p| [p[0], p[0], p[0], p[1]])
-                .collect(),
+            png::ColorType::GrayscaleAlpha => {
+                px.chunks_exact(2).flat_map(|p| [p[0], p[0], p[0], p[1]]).collect()
+            }
             c => panic!("{c:?}"),
         };
         let t = Instant::now();
@@ -78,15 +74,8 @@ fn main() {
             }
         }
         let p = Path::new(path);
-        let song = p
-            .parent()
-            .and_then(|d| d.file_name())
-            .map(|s| s.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let name = format!(
-            "{song}-{}.classes.png",
-            p.file_stem().unwrap().to_string_lossy()
-        );
+        let song = p.parent().and_then(|d| d.file_name()).map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        let name = format!("{song}-{}.classes.png", p.file_stem().unwrap().to_string_lossy());
         let file = fs::File::create(out.join(&name)).unwrap();
         let mut e = png::Encoder::new(std::io::BufWriter::new(file), w as u32, h as u32);
         e.set_color(png::ColorType::Grayscale);

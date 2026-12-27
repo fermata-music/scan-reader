@@ -410,13 +410,7 @@ fn lacks_at_an_end(short: &[Bar], long: &[Bar], tol: f64) -> bool {
         return false;
     }
     let after = long.get(on[on.len() - 1] + 1).and_then(|b| b.x0);
-    match (
-        after,
-        short
-            .iter()
-            .filter_map(|b| b.x1)
-            .fold(None, |a: Option<f64>, x| Some(a.map_or(x, |a| a.max(x)))),
-    ) {
+    match (after, short.iter().filter_map(|b| b.x1).fold(None, |a: Option<f64>, x| Some(a.map_or(x, |a| a.max(x))))) {
         (Some(next), Some(reach)) => reach < next - tol,
         (Some(_), None) => false,
         (None, _) => true,
@@ -468,9 +462,7 @@ fn placed(mut bars: Vec<Bar>, like: &[Bar]) -> Vec<Bar> {
         said = bars[0].take("attributes", any);
         first = bars[0].new_system;
         while let Some(i) = bars[0].text.find("<print") {
-            let end = bars[0].text[i..]
-                .find("/>")
-                .map_or(bars[0].text.len(), |e| i + e + 2);
+            let end = bars[0].text[i..].find("/>").map_or(bars[0].text.len(), |e| i + e + 2);
             bars[0].text.replace_range(i..end, "");
         }
         bars[0].new_system = false;
@@ -536,11 +528,7 @@ fn whole(parts: Vec<Vec<Bar>>, tol: f64) -> Vec<Vec<Bar>> {
     let mut order = counts.clone();
     order.sort_by(|&a, &b| often(b).cmp(&often(a)));
     let mode = order[0];
-    let like = parts
-        .iter()
-        .find(|bars| bars.len() == mode)
-        .cloned()
-        .unwrap_or_default();
+    let like = parts.iter().find(|bars| bars.len() == mode).cloned().unwrap_or_default();
     parts
         .into_iter()
         .map(|bars| {
@@ -563,9 +551,7 @@ pub fn align(musicxml: &str) -> String {
     let mut from = musicxml.find("</part-list>").unwrap_or(0);
     while let Some(i) = musicxml[from..].find("<part ") {
         let start = from + i;
-        let end = musicxml[start..]
-            .find("</part>")
-            .map_or(musicxml.len(), |e| start + e);
+        let end = musicxml[start..].find("</part>").map_or(musicxml.len(), |e| start + e);
         let mut carried = Carried {
             divisions: 1.0,
             staves: 1,
@@ -596,11 +582,7 @@ pub fn align(musicxml: &str) -> String {
         .match_indices("<!-- imgpos:")
         .filter_map(|(i, _)| position(&musicxml[i..]))
         .fold(f64::NEG_INFINITY, f64::max);
-    let tol = if right > left {
-        (right - left) * 0.03
-    } else {
-        0.0
-    };
+    let tol = if right > left { (right - left) * 0.03 } else { 0.0 };
 
     let lines = |bars: &[Bar]| {
         let mut out: Vec<Vec<Bar>> = Vec::new();
@@ -781,9 +763,7 @@ mod tests {
         assert_eq!(counts(&got), [8, 8, 8]);
         let third = got.split("<part ").nth(3).unwrap();
         let bars: Vec<&str> = third.split("<measure").skip(1).collect();
-        assert!(bars[..4]
-            .iter()
-            .all(|b| b.contains("<rest measure=\"yes\" />")));
+        assert!(bars[..4].iter().all(|b| b.contains("<rest measure=\"yes\" />")));
         assert!(bars[4].contains("<pitch>"));
     }
 }

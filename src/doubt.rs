@@ -43,12 +43,7 @@ pub struct Marks {
 impl Marks {
     pub fn new() -> Marks {
         let vocab = articulation_vocab();
-        let at = |name: &str| {
-            vocab
-                .iter()
-                .position(|a| a == name)
-                .expect("in homr's vocabulary")
-        };
+        let at = |name: &str| vocab.iter().position(|a| a == name).expect("in homr's vocabulary");
         Marks {
             plain: 1,
             bands: MARKS.map(|(name, _)| at(name)),
@@ -65,11 +60,7 @@ impl Marks {
         let sure = (0..4)
             .map(|head| {
                 let p = chosen(&step.logits[head], step.tokens[head]);
-                if head == 0 {
-                    (p / RHYTHM_TOP).min(1.0)
-                } else {
-                    p
-                }
+                if head == 0 { (p / RHYTHM_TOP).min(1.0) } else { p }
             })
             .fold(1.0, f32::min);
         if let Some(band) = BANDS.iter().position(|b| sure < *b) {
@@ -108,9 +99,7 @@ pub fn lift(musicxml: &str) -> String {
         out.push_str(&musicxml[from..start]);
         let note = &musicxml[start..end];
         from = end;
-        let band = MARKS
-            .iter()
-            .position(|(_, tags)| tags.iter().all(|t| note.contains(t)));
+        let band = MARKS.iter().position(|(_, tags)| tags.iter().all(|t| note.contains(t)));
         let Some(band) = band else {
             out.push_str(note);
             continue;
@@ -119,11 +108,7 @@ pub fn lift(musicxml: &str) -> String {
         // (a <notations> left with nothing in it goes too)
         if let (Some(a), Some(b)) = (plain.find("<notations>"), plain.find("</notations>")) {
             if plain[a + "<notations>".len()..b].trim().is_empty() {
-                plain = format!(
-                    "{}{}",
-                    plain[..a].trim_end(),
-                    &plain[b + "</notations>".len()..]
-                );
+                plain = format!("{}{}", plain[..a].trim_end(), &plain[b + "</notations>".len()..]);
             }
         }
         out.push_str(&plain);
@@ -158,26 +143,11 @@ mod tests {
         );
         let out = lift(&text);
         let notes: Vec<&str> = out.split("<note>").skip(1).collect();
-        assert!(
-            notes[0].contains("<!-- unsure: 1 -->") && !notes[0].contains("notations"),
-            "{out}"
-        );
-        assert!(
-            notes[1].contains("<!-- unsure: 2 -->") && notes[1].contains("<tied"),
-            "{out}"
-        );
-        assert!(
-            !notes[1].contains("mordent") && !notes[1].contains("trill"),
-            "{out}"
-        );
+        assert!(notes[0].contains("<!-- unsure: 1 -->") && !notes[0].contains("notations"), "{out}");
+        assert!(notes[1].contains("<!-- unsure: 2 -->") && notes[1].contains("<tied"), "{out}");
+        assert!(!notes[1].contains("mordent") && !notes[1].contains("trill"), "{out}");
         // (a staccato or a trill of the print's own is no mark)
-        assert!(
-            notes[2].contains("<staccato") && !notes[2].contains("unsure"),
-            "{out}"
-        );
-        assert!(
-            notes[3].contains("<trill-mark") && !notes[3].contains("unsure"),
-            "{out}"
-        );
+        assert!(notes[2].contains("<staccato") && !notes[2].contains("unsure"), "{out}");
+        assert!(notes[3].contains("<trill-mark") && !notes[3].contains("unsure"), "{out}");
     }
 }

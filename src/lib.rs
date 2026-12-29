@@ -34,6 +34,7 @@ pub mod align;
 pub mod doubt;
 pub mod flatten;
 pub mod place;
+pub mod triplets;
 
 #[cfg(target_arch = "wasm32")]
 mod wasm;
@@ -357,10 +358,11 @@ impl Job<'_> {
     pub fn next(&mut self) -> Result<Next, String> {
         Ok(match self.page.step()? {
             // each note's place set on its notehead (place.rs), then the
-            // bars lined up across the staves (align.rs)
+            // bars lined up across the staves (align.rs), and the
+            // triplets the print does not mark written as such (triplets.rs)
             Some(musicxml) => {
                 let placed = place::snap(&doubt::lift(&musicxml), &self.marked);
-                let lined = align::align(&placed);
+                let lined = triplets::triplets(&align::align(&placed));
                 self.unaligned = Some(placed);
                 Next::Done(lined)
             }

@@ -409,7 +409,7 @@ pub fn triplets(musicxml: &str) -> String {
                 else {
                     continue;
                 };
-                let lengths = (3 * usual.0 * bar.divisions, 3 * usual.1);
+                let lengths = (usual.0 * bar.divisions, 3 * usual.1);
                 for (v, voice) in bar.voices.iter().enumerate() {
                     if all[p][b].iter().any(|(i, _)| *i == v) {
                         continue;
@@ -554,13 +554,15 @@ mod tests {
             6 * d
         );
         let eighths = note("eighth", d / 2, "").repeat(18);
-        let read = page(
-            &[rest, half.repeat(3)],
-            &[eighths.clone(), eighths],
-            d,
+        // (the piano's other hand rests the whole bar, as long as it was read)
+        let hand = format!(
+            "{eighths}<backup><duration>{0}</duration></backup>\
+             <note><rest measure=\"yes\" /><duration>{0}</duration><voice>5</voice></note>",
+            9 * d
         );
+        let read = page(&[rest, half.repeat(3)], &[hand, eighths], d);
         let out = triplets(&read);
-        assert_eq!(lengths(&out, 1), vec![vec![(6, 1)]; 2]);
+        assert_eq!(lengths(&out, 1), vec![vec![(6, 1), (6, 1)], vec![(6, 1)]]);
     }
 
     #[test]

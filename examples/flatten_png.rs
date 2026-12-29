@@ -32,8 +32,8 @@ fn main() {
     let (flat, said) = flatten(&rgba, w, h);
     let found = match said {
         Some(s) => format!(
-            "turn {:.2} bend {:.3} patches {}",
-            s.turn, s.bend, s.patches
+            "turn {:.2} bend {:.3} patches {} lean {:.3}",
+            s.turn, s.bend, s.patches, s.lean
         ),
         None => "too little music to say".into(),
     };

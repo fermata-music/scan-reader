@@ -7,6 +7,12 @@
 //! the lines to run level. No model. A page that is nearly flat already is
 //! left as it was taken: making its picture again only softens it.
 //!
+//! Fermata's own, not in Partsong's: a photo taken from one side leaves the
+//! page's uprights leaning once its lines run level (stems, barlines). How
+//! far they lean is measured on the flattened page and its rows are slid
+//! until they stand: the reader knows a piano's two staves by the barlines
+//! that run straight down through both.
+//!
 //! The flattened picture is the page from then on: every place the reader
 //! hands back is on it, so a host shows and reads words from that picture.
 
@@ -22,6 +28,13 @@ const ENOUGH: usize = 60; // patches with lines in, to know a page's shape by
 /// changes across the page.
 pub const TURNED: f64 = 4.0;
 pub const BENT: f64 = 0.15;
+/// How far the uprights lean (across, for each pixel down) for a page
+/// that is otherwise flat to be made again; and the least put right on a
+/// page that is being made again anyway.
+pub const LEANT: f64 = 0.04;
+const LEAN: f64 = 0.01;
+const MOST_LEAN: f64 = 0.3;
+const BAND: usize = 96; // rows of the small page over which an upright is looked for
 const MOST: f64 = 4200.0; // the longest side a page is read at
 const COARSE: f64 = 0.02;
 const CELL: usize = 8;
@@ -35,6 +48,9 @@ pub struct Said {
     pub bend: f64,
     /// Patches with staff lines in.
     pub patches: usize,
+    /// How far the uprights lean once the lines run level: pixels across
+    /// for each pixel down (to the right going down is more than 0).
+    pub lean: f64,
 }
 
 /// A page laid flat: RGBA pixels.
@@ -465,6 +481,103 @@ impl Shape {
             x * self.sin + y * self.cos + self.photo.1 / 2.0,
         )
     }
+
+    /// Row `v` of the flattened page (small pixels): where on the small
+    /// photo it meets each cell's left side.
+    fn row(&self, v: f64) -> Vec<(f64, f64)> {
+        let c = v / CELL as f64;
+        let j = c.floor().max(0.0) as usize;
+        let t = c - j as f64;
+        (0..=self.cols)
+            .map(|i| {
+                let (a, d) = (self.corner(i, j), self.corner(i, j + 1));
+                (a.0 + (d.0 - a.0) * t, a.1 + (d.1 - a.1) * t)
+            })
+            .collect()
+    }
+}
+
+/// Where on the small photo the point `u` along a [`Shape::row`] is: evenly
+/// across its cell, and on past the first and the last.
+fn along(row: &[(f64, f64)], u: f64) -> (f64, f64) {
+    let c = u / CELL as f64;
+    let i = (c.floor().max(0.0) as usize).min(row.len().saturating_sub(3));
+    let f = c - i as f64;
+    let (a, b) = (row[i], row[i + 1]);
+    (a.0 + (b.0 - a.0) * f, a.1 + (b.1 - a.1) * f)
+}
+
+/// How far the flattened page's uprights lean: across, for each pixel down.
+/// Thin dark strokes with paper on both sides are counted column by column,
+/// in bands of rows, with the rows slid by each lean in turn: the lean that
+/// gathers them into the fewest columns is theirs. 0 where none stands out.
+fn lean_of(small: &Small, s: &Shape) -> f64 {
+    let (w, h) = (s.w, s.h);
+    if w < 16 || h < BAND {
+        return 0.0;
+    }
+    let mut g = vec![f32::NAN; w * h];
+    for y in 0..h {
+        let row = s.row(y as f64);
+        for x in 0..w {
+            let (sx, sy) = along(&row, x as f64);
+            if sx >= 0.0 && sy >= 0.0 && sx < small.w as f64 && sy < small.h as f64 {
+                g[y * w + x] = small.a[sy as usize * small.w + sx as usize];
+            }
+        }
+    }
+    let mut ink: Vec<(f64, f64, usize)> = Vec::new();
+    for y in 0..h {
+        let band = y / BAND;
+        let down = y as f64 - (band * BAND + BAND / 2) as f64;
+        for x in 3..w - 3 {
+            let (l, c, r) = (g[y * w + x - 3], g[y * w + x], g[y * w + x + 3]);
+            let side = l.min(r);
+            // (false for a place past the photo's edge: not a number)
+            if side - c > 0.15 * side.max(1.0) {
+                ink.push((x as f64, down, band));
+            }
+        }
+    }
+    let room = (MOST_LEAN * BAND as f64).ceil() as usize + 1;
+    let wide = w + 2 * room;
+    let mut columns = vec![0u32; wide * h.div_ceil(BAND)];
+    let mut gathered = |lean: f64| -> f64 {
+        columns.fill(0);
+        for &(x, down, band) in &ink {
+            let c = (x - lean * down + room as f64).round() as usize;
+            columns[band * wide + c.min(wide - 1)] += 1;
+        }
+        columns.iter().map(|&n| (n as f64).powi(2)).sum()
+    };
+    let n = (MOST_LEAN / 0.01).round() as i64;
+    let tried: Vec<(f64, f64)> = (-n..=n)
+        .map(|i| {
+            let lean = i as f64 * 0.01;
+            (lean, gathered(lean))
+        })
+        .collect();
+    // (of leans that gather as much, the least: an upright that stands
+    // gathers as well slid by a hair either way)
+    let better = |b: (f64, f64), t: (f64, f64)| {
+        if t.1 > b.1 || (t.1 == b.1 && t.0.abs() < b.0.abs()) {
+            t
+        } else {
+            b
+        }
+    };
+    let best = tried.iter().fold((0.0, 0.0), |b, &t| better(b, t));
+    let usual = at(tried.iter().map(|t| t.1).collect(), 0.5);
+    if best.1 < 1.2 * usual {
+        return 0.0;
+    }
+    (-4..=4)
+        .map(|i| {
+            let lean = best.0 + i as f64 * 0.002;
+            (lean, gathered(lean))
+        })
+        .fold(best, better)
+        .0
 }
 
 fn shape(small: &Small) -> Option<Shape> {
@@ -559,16 +672,22 @@ pub fn flatten(px: &[u8], w0: usize, h0: usize) -> (Option<Flat>, Option<Said>) 
     let Some(s) = shape(&small) else {
         return (None, None);
     };
+    let lean = lean_of(&small, &s);
     let said = Some(Said {
         turn: s.turn,
         bend: s.bend,
         patches: s.patches,
+        lean,
     });
-    if s.turn.abs() < TURNED && s.bend < BENT {
+    if s.turn.abs() < TURNED && s.bend < BENT && lean.abs() < LEANT {
         return (None, said);
     }
-    let k = (1.0 / small.scale).min(MOST / s.w.max(s.h) as f64); // small pixels to the page's
-    let w = (s.w as f64 * k).floor() as usize;
+    let lean = if lean.abs() < LEAN { 0.0 } else { lean };
+    // (Room either side for the rows that slide past the frame's edges.)
+    let pad = lean.abs() * s.h as f64 / 2.0;
+    let wide = s.w as f64 + 2.0 * pad;
+    let k = (1.0 / small.scale).min(MOST / wide.max(s.h as f64)); // small pixels to the page's
+    let w = (wide * k).floor() as usize;
     let h = (s.h as f64 * k).floor() as usize;
     let mut out = vec![0u8; w * h * 4];
     // Past the photo's edges: the colour round them (lines drawn out from
@@ -589,58 +708,38 @@ pub fn flatten(px: &[u8], w0: usize, h0: usize) -> (Option<Flat>, Option<Said>) 
         add(w0 - 1, y);
     }
     let edge = edge.map(|v| (v / n).round().clamp(0.0, 255.0) as u8);
-    let cell = CELL as f64 * k;
     let up = 1.0 / small.scale;
-    let mut j = 0;
-    while (j as f64) * cell < h as f64 {
-        let mut i = 0;
-        while (i as f64) * cell < w as f64 {
-            let (a, c, d, e) = (
-                s.corner(i, j),
-                s.corner(i + 1, j),
-                s.corner(i, j + 1),
-                s.corner(i + 1, j + 1),
-            );
-            let y1 = (((j + 1) as f64 * cell).ceil() as usize).min(h);
-            let x1 = (((i + 1) as f64 * cell).ceil() as usize).min(w);
-            for y in (j as f64 * cell).ceil() as usize..y1 {
-                let t = y as f64 / cell - j as f64;
-                // Across the cell, evenly from its left side to its right.
-                let x0 = (a.0 + (d.0 - a.0) * t) * up - 0.5;
-                let y0 = (a.1 + (d.1 - a.1) * t) * up - 0.5;
-                let dx = ((c.0 + (e.0 - c.0) * t) * up - 0.5 - x0) / cell;
-                let dy = ((c.1 + (e.1 - c.1) * t) * up - 0.5 - y0) / cell;
-                for x in (i as f64 * cell).ceil() as usize..x1 {
-                    let sx = x0 + dx * (x as f64 - i as f64 * cell);
-                    let sy = y0 + dy * (x as f64 - i as f64 * cell);
-                    let o = (y * w + x) * 4;
-                    out[o + 3] = 255;
-                    if sx < 0.0 || sy < 0.0 || sx >= (w0 - 1) as f64 || sy >= (h0 - 1) as f64 {
-                        out[o..o + 3].copy_from_slice(&edge);
-                        continue;
-                    }
-                    let (ix, iy) = (sx as usize, sy as usize);
-                    let (fx, fy) = (sx - ix as f64, sy - iy as f64);
-                    let p = (iy * w0 + ix) * 4;
-                    let q = p + w0 * 4;
-                    let ks = [
-                        (1.0 - fx) * (1.0 - fy),
-                        fx * (1.0 - fy),
-                        (1.0 - fx) * fy,
-                        fx * fy,
-                    ];
-                    for ch in 0..3 {
-                        let v = px[p + ch] as f64 * ks[0]
-                            + px[p + 4 + ch] as f64 * ks[1]
-                            + px[q + ch] as f64 * ks[2]
-                            + px[q + 4 + ch] as f64 * ks[3];
-                        out[o + ch] = v.round().clamp(0.0, 255.0) as u8;
-                    }
-                }
+    for y in 0..h {
+        let v = y as f64 / k;
+        let row = s.row(v);
+        let slide = lean * (v - s.h as f64 / 2.0) - pad;
+        for x in 0..w {
+            let (sx, sy) = along(&row, x as f64 / k + slide);
+            let (sx, sy) = (sx * up - 0.5, sy * up - 0.5);
+            let o = (y * w + x) * 4;
+            out[o + 3] = 255;
+            if sx < 0.0 || sy < 0.0 || sx >= (w0 - 1) as f64 || sy >= (h0 - 1) as f64 {
+                out[o..o + 3].copy_from_slice(&edge);
+                continue;
             }
-            i += 1;
+            let (ix, iy) = (sx as usize, sy as usize);
+            let (fx, fy) = (sx - ix as f64, sy - iy as f64);
+            let p = (iy * w0 + ix) * 4;
+            let q = p + w0 * 4;
+            let ks = [
+                (1.0 - fx) * (1.0 - fy),
+                fx * (1.0 - fy),
+                (1.0 - fx) * fy,
+                fx * fy,
+            ];
+            for ch in 0..3 {
+                let v = px[p + ch] as f64 * ks[0]
+                    + px[p + 4 + ch] as f64 * ks[1]
+                    + px[q + ch] as f64 * ks[2]
+                    + px[q + 4 + ch] as f64 * ks[3];
+                out[o + ch] = v.round().clamp(0.0, 255.0) as u8;
+            }
         }
-        j += 1;
     }
     (Some(Flat { rgba: out, w, h }), said)
 }
@@ -650,8 +749,13 @@ mod tests {
     use super::*;
 
     /// A page of staves, `turn` degrees askew and its lines bowed by `bow`
-    /// pixels at the middle, on a darker table.
+    /// pixels at the middle, on a darker table; its barlines lean by `lean`
+    /// across for each pixel down.
     fn page(w: usize, h: usize, turn: f64, bow: f64) -> Vec<u8> {
+        leaning(w, h, turn, bow, 0.0)
+    }
+
+    fn leaning(w: usize, h: usize, turn: f64, bow: f64, lean: f64) -> Vec<u8> {
         let (sin, cos) = turn.to_radians().sin_cos();
         let mut px = vec![255u8; w * h * 4];
         for y in 0..h {
@@ -667,7 +771,11 @@ mod tests {
                     && staff < 60.0
                     && (staff.rem_euclid(12.0) - 6.0).abs() < 1.0
                     && u.abs() < w as f64 * 0.38;
-                let g = if line {
+                let bar = on_page
+                    && staff < 60.0
+                    && u.abs() < w as f64 * 0.38
+                    && (u - lean * v + w as f64).rem_euclid(150.0) < 2.0;
+                let g = if line || bar {
                     20
                 } else if on_page {
                     235
@@ -699,6 +807,17 @@ mod tests {
         let (again, said) = flatten(&flat.rgba, flat.w, flat.h);
         assert!(again.is_none(), "{said:?}");
         assert!(said.unwrap().turn.abs() < 0.6, "{said:?}");
+    }
+
+    #[test]
+    fn a_page_seen_from_one_side_has_its_uprights_stood_up() {
+        let px = leaning(1200, 1600, 0.0, 0.0, 0.12);
+        let (flat, said) = flatten(&px, 1200, 1600);
+        assert!((said.unwrap().lean - 0.12).abs() < 0.015, "{said:?}");
+        let flat = flat.expect("made again");
+        let (again, said) = flatten(&flat.rgba, flat.w, flat.h);
+        assert!(again.is_none(), "{said:?}");
+        assert!(said.unwrap().lean.abs() < 0.015, "{said:?}");
     }
 
     #[test]

@@ -17,7 +17,8 @@
 //                                          Uint8ClampedArray, w * h * 4
 //   out: {type: "progress", n, stage: "staves", done, of}   the staff finder's tiles
 //        {type: "progress", n, stage: "notes", done}        staves read so far
-//        {type: "page", n, musicxml, ms: {staves, notes, flat}, staff, flat?}
+//        {type: "page", n, musicxml, ms: {staves, notes, flat}, staff, flat?,
+//         unaligned}   (the page before its bars were lined up, for measuring)
 //                                          staff: the share of the page taken
 //                                          for staff lines, per cent;
 //                                          flat: {w, h}, only for a
@@ -267,6 +268,7 @@ async function page(msg) {
       type: "page",
       n: msg.n,
       musicxml: reader.musicxml(),
+      unaligned: reader.unaligned?.(),
       staff,
       ms: { staves: Math.round(t1 - tf), notes: Math.round(performance.now() - t1), flat: Math.round(tf - t0) },
       ...(laidFlat ? { flat: laidFlat } : {}),

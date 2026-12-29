@@ -31,6 +31,7 @@ pub struct ScanReader {
     job: Option<Job<'static>>,
     reader: Box<Reader>,
     musicxml: Option<String>,
+    unaligned: Option<String>,
 }
 
 fn js(e: String) -> JsValue {
@@ -53,6 +54,7 @@ impl ScanReader {
             job: None,
             reader: Box::new(reader),
             musicxml: None,
+            unaligned: None,
         })
     }
 
@@ -113,6 +115,7 @@ impl ScanReader {
             Next::Staff => Ok(true),
             Next::Done(musicxml) => {
                 self.musicxml = Some(musicxml);
+                self.unaligned = self.job()?.unaligned();
                 self.job = None;
                 Ok(false)
             }
@@ -129,10 +132,17 @@ impl ScanReader {
         self.musicxml.take()
     }
 
+    /// The page before its bars were lined up across the staves, for
+    /// measuring that rule. Given once.
+    pub fn unaligned(&mut self) -> Option<String> {
+        self.unaligned.take()
+    }
+
     /// Let the open page go.
     pub fn close(&mut self) {
         self.job = None;
         self.musicxml = None;
+        self.unaligned = None;
     }
 }
 

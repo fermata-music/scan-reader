@@ -97,6 +97,8 @@ pub struct Job<'r> {
     /// The noteheads the staff finder marked ([`Job::heads`]), kept from
     /// when the staves were found.
     marked: Vec<[f64; 4]>,
+    /// The page as it was before its bars were lined up ([`Job::unaligned`]).
+    unaligned: Option<String>,
 }
 
 impl Reader {
@@ -152,6 +154,7 @@ impl Reader {
             cropped,
             resized,
             marked: Vec::new(),
+            unaligned: None,
         })
     }
 
@@ -356,10 +359,20 @@ impl Job<'_> {
             // each note's place set on its notehead (place.rs), then the
             // bars lined up across the staves (align.rs)
             Some(musicxml) => {
-                Next::Done(align::align(&place::snap(&doubt::lift(&musicxml), &self.marked)))
+                let placed = place::snap(&doubt::lift(&musicxml), &self.marked);
+                let lined = align::align(&placed);
+                self.unaligned = Some(placed);
+                Next::Done(lined)
             }
             None => Next::Staff,
         })
+    }
+
+    /// The page as it was before its bars were lined up across the staves,
+    /// once `next` gave it done: a change to that rule (align.rs) is measured
+    /// on these, without the pages being read again. Given once.
+    pub fn unaligned(&mut self) -> Option<String> {
+        self.unaligned.take()
     }
 
     /// The staves read so far.

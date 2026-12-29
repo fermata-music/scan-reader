@@ -197,34 +197,91 @@ impl Bar {
         self.notes += next.notes;
     }
 
-    /// The bar as two, the second from its first note at or right of `x`:
-    /// none where it has more than one voice or staff, or no such note, or
-    /// that note is its first.
+    /// The bar as two, the second from the first note at or right of `x` in
+    /// each of its voices (a voice is what stands between two steps back,
+    /// a piano's two staves two voices at least): none where no voice has
+    /// a note before `x` and one at or after it. A voice wholly on one side
+    /// stays there. The steps back are written again, each as long as the
+    /// voice before it in its half.
     fn halves(&self, x: f64) -> Option<(Bar, Bar)> {
-        if self.text.contains("<backup>") || self.text.contains("<forward>") {
+        let inner = self.inner();
+        // (the voices: the text between the steps back)
+        let mut voices: Vec<&str> = Vec::new();
+        let mut at = inner.start;
+        while let Some(i) = self.text[at..inner.end].find("<backup>") {
+            voices.push(&self.text[at..at + i]);
+            at += i + element(&self.text[at + i..], "backup").len();
+        }
+        voices.push(&self.text[at..inner.end]);
+        // (how long a stretch of a voice is, in divisions)
+        let long = |text: &str| {
+            let (mut at, mut sum) = (0, 0.0);
+            while let Some(i) = text[at..].find('<') {
+                let rest = &text[at + i..];
+                let (tag, counts) = if rest.starts_with("<note>") || rest.starts_with("<note ") {
+                    let note = element(rest, "note");
+                    ("note", !note.contains("<chord") && !note.contains("<grace"))
+                } else if rest.starts_with("<forward>") {
+                    ("forward", true)
+                } else {
+                    at += i + 1;
+                    continue;
+                };
+                let el = element(rest, tag);
+                if counts {
+                    sum += value(el, "duration").unwrap_or(0.0);
+                }
+                at += i + el.len();
+            }
+            sum
+        };
+        let (mut first, mut second) = (Vec::new(), Vec::new());
+        let mut cut_any = false;
+        for voice in voices {
+            let (mut at, mut seen, mut split) = (0, 0, None);
+            while let Some(i) = voice[at..].find("<note") {
+                let start = at + i;
+                let note = element(&voice[start..], "note");
+                let head = !note.contains("<chord") && !note.contains("<grace");
+                if head && position(note).is_some_and(|p| p >= x) {
+                    split = Some(start);
+                    cut_any |= seen > 0;
+                    break;
+                }
+                seen += usize::from(head);
+                at = start + note.len();
+            }
+            let split = split.unwrap_or(voice.len());
+            first.push(&voice[..split]);
+            second.push(&voice[split..]);
+        }
+        if !cut_any {
             return None;
         }
-        let inner = self.inner();
-        let (mut at, mut seen, mut split) = (inner.start, 0, None);
-        while let Some(i) = self.text[at..inner.end].find("<note") {
-            let start = at + i;
-            let note = element(&self.text[start..], "note");
-            let head = !note.contains("<chord") && !note.contains("<grace");
-            if head && seen > 0 && position(note).is_some_and(|p| p >= x) {
-                split = Some(start);
-                break;
+        let written = |halves: &[&str]| {
+            let mut text = String::new();
+            let mut before: Option<f64> = None;
+            for half in halves {
+                let length = long(half);
+                if let Some(back) = before.filter(|b| *b > 0.0 && length > 0.0) {
+                    text.push_str(&format!("<backup><duration>{back}</duration></backup>"));
+                    before = None;
+                }
+                text.push_str(half);
+                if length > 0.0 {
+                    before = Some(length);
+                }
             }
-            seen += usize::from(head);
-            at = start + note.len();
-        }
-        let split = split?;
+            text
+        };
         let mut carried = Carried {
             divisions: self.divisions,
             staves: self.staves,
             bar: self.length / 2.0,
         };
-        let first = format!("{}</measure>", &self.text[..split]);
-        let second = format!("<measure number=\"0\">{}", &self.text[split..]);
+        let open = &self.text[..inner.start];
+        let first = format!("{open}{}</measure>", written(&first));
+        let second = format!("<measure number=\"0\">{}</measure>", written(&second));
         let a = Bar::parse(&first, &mut carried);
         let b = Bar::parse(&second, &mut carried);
         Some((a, b))
@@ -473,8 +530,8 @@ fn lacks_at_an_end(short: &[Bar], long: &[Bar], tol: f64) -> bool {
 
 /// A part with bars too few on a line: a bar of its that runs on over a
 /// place where `like` starts a bar the part has none for, and is long
-/// enough for two, is cut there (a barline not read). Only a bar of one
-/// voice on one staff is cut, at a note that stands at or after the place.
+/// enough for two, is cut there (a barline not read), each of its voices
+/// at its first note that stands at or after the place.
 fn cut(mut bars: Vec<Bar>, like: &[Bar], tol: f64) -> Vec<Bar> {
     let mut l: Vec<f64> = like.iter().filter(|b| b.notes > 0).map(|b| b.length).collect();
     l.sort_by(f64::total_cmp);
@@ -798,6 +855,43 @@ mod tests {
                 .map(|bar| bar.matches("<note>").count())
                 .collect();
             assert_eq!(notes, [2; 6], "{part}");
+        }
+    }
+
+    #[test]
+    fn a_piano_that_missed_a_lines_barlines_is_cut_in_both_hands() {
+        // (a piano read its first line as one bar: the right hand's six
+        // quarters, a step back, the left hand's six)
+        let hand = |staff: u32| -> String {
+            [100, 200, 400, 500, 700, 800]
+                .iter()
+                .map(|x| {
+                    format!(
+                        "<note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><voice>{}</voice><staff>{staff}</staff><!-- imgpos: {x}, 100 --></note>",
+                        4 * staff - 3
+                    )
+                })
+                .collect()
+        };
+        let one = format!(
+            "<measure number=\"1\"><attributes><staves>2</staves></attributes>{}<backup><duration>6</duration></backup>{}</measure>",
+            hand(1),
+            hand(2)
+        );
+        let mut piano = right();
+        piano.splice(0..3, [one]);
+        let got = align(&page(&[right(), right(), piano]));
+        assert_eq!(counts(&got), [6, 6, 6]);
+        let piano = got.split("<part ").nth(3).unwrap();
+        for bar in piano.split("<measure").skip(1).take(3) {
+            // (two notes a hand, the step back as long as the hand's bar)
+            assert_eq!(bar.matches("<note>").count(), 4, "{bar}");
+            assert_eq!(bar.matches("<staff>2</staff>").count(), 2, "{bar}");
+            assert_eq!(
+                bar.matches("<backup><duration>2</duration></backup>").count(),
+                1,
+                "{bar}"
+            );
         }
     }
 

@@ -13,8 +13,11 @@
 //          helpers: how many helper workers (default: by the machine)
 //   out: {type: "fetching", done, of}      bytes of the models so far
 //        {type: "ready", fused, helpers}   the models are loaded
-//   in:  {cmd: "page", n, rgba, w, h}      rgba: Uint8Array or
-//                                          Uint8ClampedArray, w * h * 4
+//   in:  {cmd: "page", n, rgba, w, h, beside?}   rgba: Uint8Array or
+//                                          Uint8ClampedArray, w * h * 4;
+//                                          beside: true from a host that
+//                                          cuts a picture of two pages
+//                                          (the "beside" answer below)
 //   out: {type: "progress", n, stage: "staves", done, of}   the staff finder's tiles
 //        {type: "progress", n, stage: "notes", done}        staves read so far
 //        {type: "page", n, musicxml, ms: {staves, notes, flat}, staff, flat?,
@@ -28,6 +31,18 @@
 //                                          in the reading is on, so the host
 //                                          shows that picture and reads the
 //                                          words from it ("flat" gives it)
+//        {type: "beside", n, x, w, h, flat?}   only to a host that asked with
+//                                          `beside`: a picture of two pages
+//                                          side by side (an open book).
+//                                          Nothing is read, since each page
+//                                          would get half the detail (a host
+//                                          that does not ask gets the left
+//                                          page's reading). The host cuts the
+//                                          picture at x (of w across; the
+//                                          picture laid flat where `flat` is
+//                                          there, which "flat" gives) and
+//                                          sends the halves as pages of their
+//                                          own, the left one first
 //        {type: "unread", n, message}      a page with no music found, or one
 //                                          the reader gave up on: no fault
 //   in:  {cmd: "stop"}                     the page being read is dropped
@@ -256,6 +271,11 @@ async function page(msg) {
     await tiles(msg.n, of, mine);
     if (mine !== stopped) return;
     const staff = reader.find_staves();
+    const beside = msg.beside ? reader.beside?.() : undefined;
+    if (beside) {
+      postMessage({ type: "beside", n: msg.n, x: beside, w, h, ...(laidFlat ? { flat: laidFlat } : {}) });
+      return;
+    }
     const t1 = performance.now();
     let done = 0;
     while (reader.next()) {

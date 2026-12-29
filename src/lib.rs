@@ -67,6 +67,32 @@ impl TileFinder {
     }
 }
 
+/// [`Job::beside`] from the layout's JSON: midway between where the read
+/// page's staves end and where the staves beside them begin; none where
+/// there are none beside, or they do not lie clear to the right.
+pub fn beside(layout: &str) -> Option<f64> {
+    // (every staff's box is `[x0, y0, x1, y1]`)
+    let boxes = |text: &str| -> Vec<[f64; 4]> {
+        (text.split('[').filter_map(|part| {
+            let mut numbers = (part.split(']').next()?.split(','))
+                .map(|n| n.trim().parse::<f64>());
+            let found = [
+                numbers.next()?.ok()?,
+                numbers.next()?.ok()?,
+                numbers.next()?.ok()?,
+                numbers.next()?.ok()?,
+            ];
+            numbers.next().is_none().then_some(found)
+        }))
+        .collect()
+    };
+    let (read, right) = layout.split_once("\"beside\":")?;
+    let read = read.split("\"parts\":").next()?;
+    let ends = boxes(read).iter().map(|b| b[2]).fold(f64::MIN, f64::max);
+    let begins = boxes(right).iter().map(|b| b[0]).fold(f64::MAX, f64::min);
+    (ends > f64::MIN && begins < f64::MAX && begins > ends).then(|| ((ends + begins) / 2.0).round())
+}
+
 /// What a page's job wants next.
 pub enum Next {
     /// A staff waits: [`Job::read_staff`].
@@ -354,6 +380,14 @@ impl Job<'_> {
         self.page.layout()
     }
 
+    /// Where the picture holds a second page to the right of the one read
+    /// (two pages of an open book taken at once: only the left one is read),
+    /// the place across the picture, in its pixels, to cut it at: what is
+    /// right of it is a page of its own, to be read after this one.
+    pub fn beside(&self) -> Option<f64> {
+        beside(&self.layout())
+    }
+
     /// Go on until a staff has to be read, or the page is done.
     pub fn next(&mut self) -> Result<Next, String> {
         Ok(match self.page.step()? {
@@ -399,5 +433,24 @@ impl Job<'_> {
         self.page.staff_result(&tokens, &attention);
         self.staves += 1;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::beside;
+
+    #[test]
+    fn a_picture_of_two_pages_is_cut_between_them() {
+        // (the left page's staves end at 2292, the right page's begin at 2786)
+        let two = "{\"systems\":[[[365,628,2292,700],[391,809,2292,902]],[[286,1915,2292,1993]]],\
+                   \"parts\":[1,1,2],\"beside\":[[2786,330,4818,402],[2813,801,4818,891]]}";
+        assert_eq!(beside(two), Some(2539.0));
+        // (one page: nothing beside)
+        let one = "{\"systems\":[[[365,628,2292,700]]],\"parts\":[1]}";
+        assert_eq!(beside(one), None);
+        // (staves said to be beside that do not lie clear to the right: no cut)
+        let over = "{\"systems\":[[[365,628,2292,700]]],\"parts\":[1],\"beside\":[[2000,330,4818,402]]}";
+        assert_eq!(beside(over), None);
     }
 }

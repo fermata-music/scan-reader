@@ -108,6 +108,12 @@ impl ScanReader {
         Ok(self.job()?.layout())
     }
 
+    /// Where to cut the picture when it holds a second page to the right of
+    /// the one read, in its pixels, after `find_staves`; none otherwise.
+    pub fn beside(&mut self) -> Result<Option<f64>, JsValue> {
+        Ok(self.job()?.beside())
+    }
+
     /// True: a staff waits for `read_staff`. False: the page is done and
     /// `musicxml` has it.
     pub fn next(&mut self) -> Result<bool, JsValue> {

@@ -197,6 +197,39 @@ impl Bar {
         self.notes += next.notes;
     }
 
+    /// The bar as two, the second from its first note at or right of `x`:
+    /// none where it has more than one voice or staff, or no such note, or
+    /// that note is its first.
+    fn halves(&self, x: f64) -> Option<(Bar, Bar)> {
+        if self.text.contains("<backup>") || self.text.contains("<forward>") {
+            return None;
+        }
+        let inner = self.inner();
+        let (mut at, mut seen, mut split) = (inner.start, 0, None);
+        while let Some(i) = self.text[at..inner.end].find("<note") {
+            let start = at + i;
+            let note = element(&self.text[start..], "note");
+            let head = !note.contains("<chord") && !note.contains("<grace");
+            if head && seen > 0 && position(note).is_some_and(|p| p >= x) {
+                split = Some(start);
+                break;
+            }
+            seen += usize::from(head);
+            at = start + note.len();
+        }
+        let split = split?;
+        let mut carried = Carried {
+            divisions: self.divisions,
+            staves: self.staves,
+            bar: self.length / 2.0,
+        };
+        let first = format!("{}</measure>", &self.text[..split]);
+        let second = format!("<measure number=\"0\">{}", &self.text[split..]);
+        let a = Bar::parse(&first, &mut carried);
+        let b = Bar::parse(&second, &mut carried);
+        Some((a, b))
+    }
+
     /// A bar of rest as long as `like`, for a part that has none here.
     fn rest(like: &Bar, of: &Bar) -> Bar {
         let duration = (like.length * of.divisions).round().max(1.0);
@@ -346,6 +379,27 @@ fn line(parts: Vec<Vec<Bar>>, tol: f64) -> Vec<Vec<Bar>> {
             }
         }
     }
+    // The parts with the commonest count may each have missed a barline, at
+    // different places: each then has a bar twice as long as the bars of a
+    // part with more, none of which is long. The count with more is the
+    // line's, and the long bars are cut where the others' barlines are.
+    let unit = |bars: &[Bar]| {
+        let mut l: Vec<f64> = bars.iter().filter(|b| b.notes > 0).map(|b| b.length).collect();
+        l.sort_by(f64::total_cmp);
+        l.get(l.len() / 2).copied()
+    };
+    let even = |bars: &&&Vec<Bar>| {
+        unit(bars).is_some_and(|u| bars.iter().all(|b| b.notes == 0 || b.length <= u * 1.25))
+    };
+    let longer: Vec<&&Vec<Bar>> = with_notes.iter().filter(|b| b.len() > mode).collect();
+    if let Some(long) = longer.iter().copied().filter(even).min_by_key(|b| b.len()) {
+        let u = unit(long).unwrap_or(0.0);
+        let doubled = |bars: &&&Vec<Bar>| bars.iter().any(|b| b.notes > 0 && b.length >= u * 1.75);
+        let short: Vec<&&Vec<Bar>> = with_notes.iter().filter(|b| b.len() == mode).collect();
+        if u > 0.0 && short.iter().all(doubled) {
+            mode = long.len();
+        }
+    }
     let like: Vec<Bar> = with_notes
         .iter()
         .find(|bars| bars.len() == mode)
@@ -356,7 +410,7 @@ fn line(parts: Vec<Vec<Bar>>, tol: f64) -> Vec<Vec<Bar>> {
         .iter()
         .map(|bars| {
             if bars.len() < mode {
-                fill(bars.clone(), &like)
+                fill(cut(bars.clone(), &like, tol), &like)
             } else if bars.len() > mode {
                 let mut extra = bars.len() - mode;
                 let bars = drop_empty(bars.clone(), &mut extra, true);
@@ -415,6 +469,34 @@ fn lacks_at_an_end(short: &[Bar], long: &[Bar], tol: f64) -> bool {
         (Some(_), None) => false,
         (None, _) => true,
     }
+}
+
+/// A part with bars too few on a line: a bar of its that runs on over a
+/// place where `like` starts a bar the part has none for, and is long
+/// enough for two, is cut there (a barline not read). Only a bar of one
+/// voice on one staff is cut, at a note that stands at or after the place.
+fn cut(mut bars: Vec<Bar>, like: &[Bar], tol: f64) -> Vec<Bar> {
+    let mut l: Vec<f64> = like.iter().filter(|b| b.notes > 0).map(|b| b.length).collect();
+    l.sort_by(f64::total_cmp);
+    let Some(unit) = l.get(l.len() / 2).copied() else {
+        return bars;
+    };
+    while bars.len() < like.len() && !bars.is_empty() && bars.iter().all(|b| b.x0.is_some()) {
+        let on = matched(&bars, like);
+        let found = (0..bars.len()).find_map(|k| {
+            let next = on.get(k + 1).copied().unwrap_or(like.len());
+            let at = like.get(on[k] + 1).and_then(|b| b.x0)?;
+            (next > on[k] + 1 && bars[k].length >= unit * 1.75)
+                .then(|| bars[k].halves(at - tol))
+                .flatten()
+                .map(|halves| (k, halves))
+        });
+        let Some((k, (a, b))) = found else {
+            break;
+        };
+        bars.splice(k..=k, [a, b]);
+    }
+    bars
 }
 
 /// A part with bars too few on a line gets rests where it has none, by
@@ -699,6 +781,24 @@ mod tests {
         let first_bar = &second[..second.find("</measure>").unwrap()];
         assert_eq!(first_bar.matches("<note>").count(), 2, "{first_bar}");
         assert!(second.contains("number=\"6\"") && !second.contains("number=\"7\""));
+    }
+
+    #[test]
+    fn parts_that_each_missed_a_barline_are_cut_where_the_others_have_it() {
+        // two parts of three each read two of the first line's bars as one,
+        // not the same two: the count most parts have is not the line's
+        let mut early = right();
+        early.splice(0..2, [bar(&[100, 200, 400, 500], false)]);
+        let mut late = right();
+        late.splice(1..3, [bar(&[400, 500, 700, 800], false)]);
+        let got = align(&page(&[early, right(), late]));
+        assert_eq!(counts(&got), [6, 6, 6]);
+        for part in got.split("<part ").skip(1) {
+            let notes: Vec<usize> = (part.split("<measure").skip(1))
+                .map(|bar| bar.matches("<note>").count())
+                .collect();
+            assert_eq!(notes, [2; 6], "{part}");
+        }
     }
 
     #[test]

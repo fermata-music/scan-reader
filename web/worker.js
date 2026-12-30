@@ -24,8 +24,15 @@
 //         unaligned}   (the page before its bars were lined up, for measuring)
 //                                          staff: the share of the page taken
 //                                          for staff lines, per cent;
-//                                          flat: {w, h}, only for a
-//                                          photo that was askew or curled:
+//                                          flat: {w, h, half?}, only for a
+//                                          photo that was on its side
+//                                          (it is turned upright), askew
+//                                          or curled; half: true where the
+//                                          picture "flat" gives has to be
+//                                          turned half round as well (a
+//                                          page on its side that the turn
+//                                          left on its head, which only
+//                                          the reading can tell):
 //                                          the size of its page laid flat,
 //                                          which is the picture every place
 //                                          in the reading is on, so the host
@@ -258,18 +265,41 @@ async function page(msg) {
   let rgba = msg.rgba instanceof Uint8Array ? msg.rgba : new Uint8Array(msg.rgba.buffer, msg.rgba.byteOffset, msg.rgba.byteLength);
   let [w, h] = [msg.w, msg.h];
   let laidFlat = null;
+  let turned = false;
   const laid = lib.lay_flat(rgba, w, h);
   if (laid) {
     [w, h] = [laid.w, laid.h];
+    turned = !!laid.turned;
     rgba = laid.rgba();
     laid.free();
     laidFlat = { w, h };
   }
   const tf = performance.now();
   try {
-    const of = reader.open(rgba, w, h);
+    let of = reader.open(rgba, w, h);
     await tiles(msg.n, of, mine);
     if (mine !== stopped) return;
+    // A page that was on its side was turned a quarter clockwise, which may
+    // have put it on its head: it is looked at the other way up too, and read
+    // the way more of its clefs stand at the left. (Looking only when the
+    // page is not plainly upright let pages through on their heads: a few
+    // hundred marks at the left pass for upright, where the right way up has
+    // thousands. Measured on 146 pages, the comparison was never wrong.)
+    if (turned && reader.clefs_left) {
+      const first = reader.clefs_left();
+      const other = lib.half_turn(rgba);
+      of = reader.open(other, w, h);
+      await tiles(msg.n, of, mine);
+      if (mine !== stopped) return;
+      if (reader.clefs_left() > first) {
+        rgba = other;
+        laidFlat.half = true;
+      } else {
+        of = reader.open(rgba, w, h);
+        await tiles(msg.n, of, mine);
+        if (mine !== stopped) return;
+      }
+    }
     const staff = reader.find_staves();
     const beside = msg.beside ? reader.beside?.() : undefined;
     if (beside) {

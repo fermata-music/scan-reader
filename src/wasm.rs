@@ -108,6 +108,18 @@ impl ScanReader {
         Ok(self.job()?.layout())
     }
 
+    /// True for a page plainly the right way up, once every tile is done.
+    pub fn upright(&mut self) -> Result<bool, JsValue> {
+        Ok(self.job()?.upright())
+    }
+
+    /// How much of the clefs and keys stands at the left ends of the staves,
+    /// once every tile is done: of a page looked at both ways up, the way
+    /// with more is the right one.
+    pub fn clefs_left(&mut self) -> Result<f64, JsValue> {
+        Ok(self.job()?.clefs_lean().map_or(0.0, |(left, _)| left as f64))
+    }
+
     /// Where to cut the picture when it holds a second page to the right of
     /// the one read, in its pixels, after `find_staves`; none otherwise.
     pub fn beside(&mut self) -> Result<Option<f64>, JsValue> {
@@ -159,10 +171,18 @@ pub struct LaidFlat {
     rgba: Vec<u8>,
     w: usize,
     h: usize,
+    turned: bool,
 }
 
 #[wasm_bindgen]
 impl LaidFlat {
+    /// True for a page that was on its side and was turned a quarter
+    /// clockwise: it may stand on its head now (`Reader::upright`).
+    #[wasm_bindgen(getter)]
+    pub fn turned(&self) -> bool {
+        self.turned
+    }
+
     /// The flattened picture's pixels (RGBA). Given once.
     pub fn rgba(&mut self) -> Vec<u8> {
         std::mem::take(&mut self.rgba)
@@ -179,14 +199,16 @@ impl LaidFlat {
     }
 }
 
-/// A page (RGBA) that is askew or curled, laid flat; nothing for a page to
-/// read as it was taken. Needs no model.
+/// A page (RGBA) that is on its side, askew or curled, turned upright and
+/// laid flat; nothing for a page to read as it was taken. Needs no model.
 #[wasm_bindgen]
 pub fn lay_flat(rgba: &[u8], w: usize, h: usize) -> Option<LaidFlat> {
-    let flat = crate::flatten::flatten(rgba, w, h).0?;
-    Some(LaidFlat {
-        rgba: flat.rgba,
-        w: flat.w,
-        h: flat.h,
-    })
+    let (rgba, w, h, turned) = crate::lay_flat(rgba, w, h)?;
+    Some(LaidFlat { rgba, w, h, turned })
+}
+
+/// A picture (RGBA) turned half round.
+#[wasm_bindgen]
+pub fn half_turn(rgba: &[u8]) -> Vec<u8> {
+    crate::orient::half_turned(rgba)
 }

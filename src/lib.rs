@@ -33,6 +33,7 @@ use partsong_omr::Page;
 pub mod align;
 pub mod doubt;
 pub mod flatten;
+pub mod orient;
 pub mod place;
 pub mod triplets;
 
@@ -91,6 +92,20 @@ pub fn beside(layout: &str) -> Option<f64> {
     let ends = boxes(read).iter().map(|b| b[2]).fold(f64::MIN, f64::max);
     let begins = boxes(right).iter().map(|b| b[0]).fold(f64::MAX, f64::min);
     (ends > f64::MIN && begins < f64::MAX && begins > ends).then(|| ((ends + begins) / 2.0).round())
+}
+
+/// A page (RGBA) as it is read: turned upright when it was taken on its side
+/// ([`orient`]), then laid flat when it is askew or curled ([`flatten`]).
+/// Nothing for a page to read as it was taken. Needs no model. The last of
+/// what it gives is true for a page that was turned off its side.
+pub fn lay_flat(rgba: &[u8], w: usize, h: usize) -> Option<(Vec<u8>, usize, usize, bool)> {
+    let upright = orient::sideways(rgba, w, h).then(|| orient::turned(rgba, w, h));
+    let flat = match &upright {
+        Some((px, w, h)) => flatten::flatten(px, *w, *h).0,
+        None => flatten::flatten(rgba, w, h).0,
+    };
+    let turned = upright.is_some();
+    (flat.map(|flat| (flat.rgba, flat.w, flat.h)).or(upright)).map(|(px, w, h)| (px, w, h, turned))
 }
 
 /// What a page's job wants next.
@@ -336,6 +351,55 @@ impl Job<'_> {
             }
         }
         out
+    }
+
+    /// Where the clefs and key signatures stand, once every tile is done:
+    /// how many of their pixels lie in the left sixth of the staff lines'
+    /// reach across the page, and how many in the right sixth. A page the
+    /// right way up has them at the left, where every staff begins.
+    pub fn clefs_lean(&self) -> Option<(usize, usize)> {
+        let (map, w, _, _) = self.class_map()?;
+        // (the staff lines' reach: the columns between which 96% of them lie)
+        let mut lines = vec![0usize; w];
+        for (i, &c) in map.iter().enumerate() {
+            lines[i % w] += (c == 4) as usize;
+        }
+        let all: usize = lines.iter().sum();
+        if all == 0 {
+            return None;
+        }
+        let at = |share: usize| {
+            let mut sum = 0;
+            (lines.iter())
+                .position(|n| {
+                    sum += n;
+                    sum * 100 >= all * share
+                })
+                .unwrap_or(w - 1)
+        };
+        let (x0, x1) = (at(2), at(98));
+        let sixth = ((x1 - x0) / 6).max(1);
+        let (mut left, mut right) = (0, 0);
+        for (i, &c) in map.iter().enumerate() {
+            if c == 3 {
+                let x = i % w;
+                left += (x < x0 + sixth) as usize;
+                right += (x + sixth > x1) as usize;
+            }
+        }
+        Some((left, right))
+    }
+
+    /// True for a page plainly the right way up, once every tile is done:
+    /// its clefs and key signatures stand at the left ends of its staves,
+    /// four times what is taken for them at the right ends. Asked of a page
+    /// that was turned off its side ([`orient`]), which may have been turned
+    /// the wrong way round. A page upside down has few of them anywhere (the
+    /// staff finder does not know a clef on its head), so one that is not
+    /// plainly upright is settled by looking at it the other way up too: the
+    /// way with more of them at the left is the right one.
+    pub fn upright(&self) -> bool {
+        self.clefs_lean().is_some_and(|(left, right)| left > 4 * right.max(50))
     }
 
     /// The class the staff finder gave each pixel, once every tile is done

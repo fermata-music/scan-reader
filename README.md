@@ -4,9 +4,12 @@ Reads a page of scanned or photographed sheet music: pixels in, MusicXML out,
 with where every note and staff is on the page. It runs on the person's own
 machine, in a Web Worker (`web/worker.js`) or natively; nothing is uploaded.
 
-**Status: a first spike (2026-12-23).** It reads pages in Node, natively and
-in Chromium. It has not been measured against a proofed score, tried on a
-phone, or used by anyone.
+**Status (2026-12-30).** It reads pages natively, in Node and in Chromium,
+and is the reader behind "read as a scan" in [Fermata](https://fermatissimo.com)'s
+web app. Its readings are measured by Fermata's own tools, on scans of old
+print and on pictures of engraved choir pages; the figures are in Fermata's
+documents, not here. A phone is slow (a page takes most of a minute on a
+desk).
 
 ## What it is made of
 
@@ -25,6 +28,27 @@ phone, or used by anyone.
   every place in the reading is on it. A page that is nearly flat is read
   as it was taken. `cargo run --release --example flatten_png -- in.png
   out.png` does it to one picture.
+
+## What was taken from Partsong
+
+Besides `partsong-omr` as a dependency, these files are ports to Rust of
+Partsong's JavaScript (Betwixt Limited, AGPL-3.0, at 8ef749e), each saying
+so at its head:
+
+- `src/flatten.rs` from `flatten.js`: a photo askew or curled laid flat.
+  Standing the uprights of a photo taken from one side is added here.
+- `src/orient.rs` from `orient.js`: a page photographed on its side is
+  turned. Partsong turns only a picture wider than tall; here the staff
+  lines decide alone.
+- `src/align.rs` from `score.js` (`alignBars`, `alignBarsWholePage`,
+  `alignSegment`, `barTolerance`, `carryMarks`): a page's bars lined up
+  across its staves by where they are. Cutting a bar whose barlines were
+  missed is added here.
+
+Not Partsong's: `src/doubt.rs` (the decoder's own doubt carried out as a
+comment), `src/place.rs` (each note set on the notehead the staff finder
+saw), `src/triplets.rs` (triplets the print does not mark) and telling a
+picture of two pages side by side.
 
 It knows nothing of Fermata's score model, its review or its app. It hands
 back homr's own reading; what is made of that is the app's work, in the app's
